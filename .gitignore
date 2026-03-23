@@ -1,0 +1,16 @@
+# Secrets & credentials
+config.json
+client_secrets.json
+youtube_credentials.json
+youtube_playlist_id.txt
+
+# Runtime data
+downloads/
+processed_episodes.json
+*.log
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/

@@ -1,0 +1,17 @@
+{
+  "patreon": {
+    "rss_url": "https://www.patreon.com/rss/lemonadestand?auth=YOUR_TOKEN_HERE"
+  },
+  "youtube": {
+    "client_secrets_file": "client_secrets.json",
+    "credentials_file": "youtube_credentials.json",
+    "privacy_status": "private",
+    "playlist_name": "Lemonade Stand"
+  },
+  "settings": {
+    "download_dir": "downloads",
+    "start_date": "2026-03-10",
+    "delete_after_upload": true,
+    "poll_interval_minutes": 60
+  }
+}
