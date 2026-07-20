@@ -91,6 +91,15 @@ python main.py
 python main.py --config /path/to/config.json
 ```
 
+**Run automatically (Windows scheduled task):**
+
+```powershell
+# Run as Administrator
+powershell -ExecutionPolicy Bypass -File scripts\windows\setup_task.ps1
+```
+
+Registers a `LemonadeArchiver` task that starts the archiver hidden at boot (same pattern as BigVods). Without admin rights, register it with a logon trigger instead — it then runs only while you're logged in.
+
 ## Files
 
 | File | Purpose |
