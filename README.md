@@ -34,12 +34,36 @@ cp config.json.example config.json
 Edit `config.json`:
 
 - **`patreon.rss_url`** — your patron RSS URL. Find it on Patreon under *Settings → Memberships → RSS*.
+- **`patreon.creator`** — Patreon creator vanity (e.g. `lemonadestand`). Used by the JSON API source.
+- **`patreon.cookie_source`** — how Patreon session cookies are obtained. Default `"auto"`. See **Patreon access** below.
 - **`youtube.privacy_status`** — `"private"` (recommended), `"unlisted"`, or `"public"`
 - **`youtube.playlist_name`** — name of the YouTube playlist to create/use
 - **`settings.start_date`** — only episodes on or after this date are processed
 - **`settings.delete_after_upload`** — delete local file after successful upload
 
-### 4. Authenticate with YouTube
+### 4. Patreon access
+
+The archiver reads your Patreon session cookies automatically. As long as you're logged into Patreon in your browser on this Windows account, no manual setup is needed.
+
+`cookie_source` values:
+
+| Value | Behavior |
+|---|---|
+| `"auto"` (default) | Try Chrome → Edge → Firefox → Brave; first one with a `session_id` wins |
+| `"chrome"` / `"edge"` / `"firefox"` / `"brave"` | Read only the named browser |
+| `"config"` | Read from `config.patreon.cookies` (manual override for headless setups) |
+
+To verify which browser is being read:
+```
+python scripts/refresh_patreon_cookies.py
+```
+
+**Troubleshooting 403s**: re-run the refresh helper. If it can't find cookies in any browser:
+- Make sure you're logged into Patreon in at least one supported browser
+- Chrome 127+ and recent Edge use app-bound cookie encryption that requires running as administrator. Firefox does not. Either run the archiver as admin, or use Firefox.
+- As a last resort: manually paste cookies into `config.patreon.cookies` and set `"cookie_source": "config"`.
+
+### 5. Authenticate with YouTube
 
 ```bash
 python scripts/authenticate_youtube.py
@@ -75,13 +99,15 @@ python main.py --config /path/to/config.json
 | `patreon_rss.py` | RSS feed parser — prefers video enclosures over audio |
 | `downloader.py` | Streams episode files from Patreon CDN with a progress bar |
 | `youtube_upload.py` | YouTube Data API v3 uploader with resumable uploads |
+| `patreon_auth.py` | Loads Patreon cookies from local browser (or config.json) |
 | `scripts/authenticate_youtube.py` | Interactive YouTube OAuth setup |
+| `scripts/refresh_patreon_cookies.py` | Verifies which browser Patreon cookies are being read from |
 | `config.json.example` | Config template |
 | `processed_episodes.json` | Auto-generated — tracks uploaded episodes |
 | `archiver.log` | Auto-generated — rotating log file |
 
 ## Notes
 
-- Patreon CDN URLs include an auth token, so no Patreon OAuth is required — just the RSS URL.
+- Patreon access uses session cookies auto-extracted from your local browser. The official Patreon OAuth2 API does not expose post attachments, so this is the only viable approach.
 - YouTube uploads are resumable; a failed upload can be retried without re-downloading.
 - The YouTube Data API has a daily quota. Each upload costs ~1600 quota units; the default daily quota is 10,000 (≈6 uploads/day). Request a quota increase in Google Cloud Console if needed.

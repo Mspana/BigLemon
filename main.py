@@ -11,9 +11,21 @@ from datetime import datetime, timezone
 from pathlib import Path
 from logging.handlers import RotatingFileHandler
 
-from patreon_rss import fetch_episodes
+from patreon_rss import fetch_episodes as fetch_rss_episodes
+from patreon_api import fetch_episodes as fetch_api_episodes
+from patreon_auth import load_patreon_cookies, PatreonAuthError
 from downloader import download_episode, delete_file
 from youtube_upload import YouTubeUploader
+
+
+# On Windows consoles/redirects stdout may be cp1252; unencodable characters
+# (episode titles, progress-bar glyphs) must degrade to '?' instead of raising.
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        try:
+            _stream.reconfigure(errors="replace")
+        except Exception:
+            pass
 
 
 def setup_logging(log_file: str = "archiver.log") -> logging.Logger:
@@ -39,6 +51,11 @@ log = setup_logging()
 class LemonadeArchiver:
     def __init__(self, config_path: str = "config.json"):
         self.config = self._load_config(config_path)
+        try:
+            load_patreon_cookies(self.config["patreon"])
+        except PatreonAuthError as e:
+            log.error(f"[Main] Patreon auth failed:\n{e}")
+            sys.exit(1)
         self.processed_file = "processed_episodes.json"
         self.processed = self._load_processed()
         self.playlist_id = None
@@ -98,6 +115,7 @@ class LemonadeArchiver:
             title=title,
             media_type=episode["media_type"],
             download_dir=self.config["settings"]["download_dir"],
+            cookies=self.config.get("patreon", {}).get("cookies", {}),
         )
         if not file_path:
             log.error(f"Download failed for: {title}")
@@ -126,10 +144,22 @@ class LemonadeArchiver:
         start_date_str = self.config["settings"].get("start_date", "2026-03-10")
         since_date = datetime.fromisoformat(start_date_str).replace(tzinfo=timezone.utc)
 
-        rss_url = self.config["patreon"]["rss_url"]
-        episodes = fetch_episodes(rss_url, since_date)
+        source = self.config["settings"].get("source", "api")
 
-        new_episodes = [e for e in episodes if e["id"] not in self.processed]
+        if source == "rss":
+            rss_url = self.config["patreon"]["rss_url"]
+            episodes = fetch_rss_episodes(rss_url, since_date)
+        else:
+            episodes = fetch_api_episodes(self.config["patreon"], since_date)
+            if not episodes and self.config["patreon"].get("rss_url"):
+                log.warning("[Main] API returned no episodes, falling back to RSS...")
+                episodes = fetch_rss_episodes(self.config["patreon"]["rss_url"], since_date)
+
+        new_episodes = [
+            e for e in episodes
+            if e["id"] not in self.processed
+            and e.get("media_type", "").startswith("video/")
+        ]
         if not new_episodes:
             log.info("No new episodes to process.")
             return 0

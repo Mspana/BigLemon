@@ -8,3 +8,9 @@ google-auth-httplib2>=0.1.1
 
 # HTTP requests (Patreon RSS + episode download)
 requests>=2.31.0
+
+# HLS video download (Patreon video streams)
+yt-dlp>=2024.1.0
+
+# Browser cookie extraction (Patreon auth)
+browser-cookie3>=0.20.0

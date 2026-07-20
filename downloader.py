@@ -7,10 +7,12 @@ import os
 import re
 import sys
 import logging
+import tempfile
 from pathlib import Path
 from typing import Optional
 
 import requests
+import yt_dlp
 
 log = logging.getLogger("LemonadeArchiver.Downloader")
 
@@ -32,18 +34,32 @@ def format_time(seconds: float) -> str:
         return f"{int(seconds // 3600)}h {int((seconds % 3600) // 60)}m"
 
 
+def _bar_chars() -> tuple[str, str]:
+    """Unicode block chars if stdout can encode them, ASCII otherwise (e.g. cp1252 console)."""
+    enc = getattr(sys.stdout, "encoding", None) or "ascii"
+    try:
+        "█░".encode(enc)
+        return "█", "░"
+    except (UnicodeEncodeError, LookupError):
+        return "#", "-"
+
+
 class ProgressBar:
     def __init__(self, width: int = 40):
         self.width = width
         self.last_line_len = 0
+        self.fill_char, self.empty_char = _bar_chars()
 
     def update(self, percent: float, extra: str = ""):
         filled = int(self.width * percent / 100)
-        bar = "█" * filled + "░" * (self.width - filled)
+        bar = self.fill_char * filled + self.empty_char * (self.width - filled)
         line = f"\r[Download] [{bar}] {percent:5.1f}% {extra}"
-        padding = max(0, self.last_line_len - len(line))
-        sys.stdout.write(line + " " * padding)
-        sys.stdout.flush()
+        try:
+            padding = max(0, self.last_line_len - len(line))
+            sys.stdout.write(line + " " * padding)
+            sys.stdout.flush()
+        except UnicodeEncodeError:
+            pass  # never let a display glyph kill a download
         self.last_line_len = len(line)
 
     def finish(self):
@@ -74,12 +90,72 @@ def _extension_for(media_type: str, url: str) -> str:
     return suffix if suffix else ".mp4"
 
 
+def _is_hls_url(url: str) -> bool:
+    """Return True if the URL points to an HLS playlist (.m3u8)."""
+    return url.split("?")[0].lower().endswith(".m3u8")
+
+
+def _download_hls(url: str, output_path: Path, cookies: dict) -> Optional[str]:
+    """
+    Download an HLS stream to output_path using yt-dlp.
+    Writes a temporary Netscape cookie file so yt-dlp applies auth to all
+    requests (manifest + every segment), and matches the User-Agent/Referer
+    that the Patreon API session uses.
+    Returns the absolute path string on success, None on failure.
+    """
+    # Write a temporary Netscape-format cookie file (yt-dlp's preferred method)
+    cookie_lines = ["# Netscape HTTP Cookie File"]
+    for k, v in cookies.items():
+        if v and not str(v).startswith("YOUR_"):
+            # domain, include_subdomains, path, secure, expiry, name, value
+            cookie_lines.append(f".patreon.com\tTRUE\t/\tTRUE\t0\t{k}\t{v}")
+
+    tmp_cookie_file = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False) as f:
+            f.write("\n".join(cookie_lines))
+            tmp_cookie_file = f.name
+
+        ydl_opts = {
+            "outtmpl": str(output_path),
+            "format": "bestvideo+bestaudio/best",
+            "quiet": True,
+            "logger": log,
+            "cookiefile": tmp_cookie_file,
+            "http_headers": {
+                "Referer": "https://www.patreon.com",
+                "User-Agent": "Patreon/126.9.0.15 (Android; Android 14; Scale/2.10)",
+            },
+        }
+
+        log.info("[Downloader] yt-dlp HLS download starting...")
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            ydl.download([url])
+
+    except yt_dlp.utils.DownloadError as e:
+        log.error(f"[Downloader] yt-dlp download failed: {e}")
+        if output_path.exists():
+            output_path.unlink()
+        return None
+    finally:
+        if tmp_cookie_file:
+            os.unlink(tmp_cookie_file)
+
+    if not output_path.exists() or output_path.stat().st_size == 0:
+        log.error("[Downloader] yt-dlp produced no output file")
+        return None
+
+    log.info(f"[Downloader] Saved to: {output_path}")
+    return str(output_path)
+
+
 def download_episode(
     url: str,
     episode_id: str,
     title: str,
     media_type: str,
     download_dir: str = "downloads",
+    cookies: Optional[dict] = None,
 ) -> Optional[str]:
     """
     Download an episode from a direct URL.
@@ -97,7 +173,8 @@ def download_episode(
     dest_dir = Path(download_dir)
     dest_dir.mkdir(parents=True, exist_ok=True)
 
-    ext = _extension_for(media_type, url)
+    # HLS streams always get a .mp4 output regardless of the .m3u8 source URL
+    ext = ".mp4" if _is_hls_url(url) else _extension_for(media_type, url)
     safe_title = sanitize_filename(title)
     # Prefix with a short hash of the ID so filenames stay unique but readable
     short_id = episode_id[:8].replace("/", "_").replace(":", "_")
@@ -110,6 +187,9 @@ def download_episode(
 
     log.info(f"[Downloader] Downloading: {title}")
     log.info(f"[Downloader] Destination: {dest_path}")
+
+    if _is_hls_url(url):
+        return _download_hls(url, dest_path, cookies or {})
 
     progress = ProgressBar()
     import time

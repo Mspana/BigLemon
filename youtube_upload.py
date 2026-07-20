@@ -35,6 +35,16 @@ def format_size(bytes_val: float) -> str:
     return f"{bytes_val:.1f}TB"
 
 
+def _bar_chars() -> tuple[str, str]:
+    """Unicode block chars if stdout can encode them, ASCII otherwise (e.g. cp1252 console)."""
+    enc = getattr(sys.stdout, "encoding", None) or "ascii"
+    try:
+        "█░".encode(enc)
+        return "█", "░"
+    except (UnicodeEncodeError, LookupError):
+        return "#", "-"
+
+
 class ProgressBar:
     def __init__(self, width: int = 40):
         self.width = width
@@ -43,6 +53,7 @@ class ProgressBar:
         self.last_update_time = 0
         self.update_interval = 0.5
         self.is_tty = sys.stdout.isatty()
+        self.fill_char, self.empty_char = _bar_chars()
 
     def start(self):
         self.start_time = time.time()
@@ -55,7 +66,7 @@ class ProgressBar:
         self.last_update_time = current_time
 
         filled = int(self.width * percent / 100)
-        bar = "█" * filled + "░" * (self.width - filled)
+        bar = self.fill_char * filled + self.empty_char * (self.width - filled)
 
         extra = ""
         if self.start_time and uploaded_bytes > 0:
@@ -74,12 +85,15 @@ class ProgressBar:
                         extra += f" | ETA: {int(eta // 3600)}h {int((eta % 3600) // 60)}m"
 
         line = f"[Upload]   [{bar}] {percent:5.1f}% {extra}"
-        if self.is_tty:
-            padding = max(0, self.last_line_len - len(line))
-            sys.stdout.write(f"\r{line}" + " " * padding)
-            sys.stdout.flush()
-        else:
-            print(line)
+        try:
+            if self.is_tty:
+                padding = max(0, self.last_line_len - len(line))
+                sys.stdout.write(f"\r{line}" + " " * padding)
+                sys.stdout.flush()
+            else:
+                print(line)
+        except UnicodeEncodeError:
+            pass  # never let a display glyph kill an upload
         self.last_line_len = len(line)
 
     def finish(self):

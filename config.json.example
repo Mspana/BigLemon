@@ -1,6 +1,8 @@
 {
   "patreon": {
-    "rss_url": "https://www.patreon.com/rss/lemonadestand?auth=YOUR_TOKEN_HERE"
+    "rss_url": "https://www.patreon.com/rss/lemonadestand?auth=YOUR_TOKEN_HERE",
+    "creator": "lemonadestand",
+    "cookie_source": "auto"
   },
   "youtube": {
     "client_secrets_file": "client_secrets.json",
